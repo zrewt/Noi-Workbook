@@ -81,10 +81,11 @@ confirmed it is them, and create your own account before running the admin step 
 ## Using the workbook
 
 1. **Create a workbook** for a property. You become its owner.
-2. In **Team & status**, add the site team by email, each as an *Editor* (answers their sections)
-   or a *Viewer* (read only).
-3. Each person signs up with that email and picks their role or roles. The workbook then shows the
-   sections for their role. Roles can be changed later under **Account**.
+2. In **Team & status**, click **Add person**. Enter their work email, choose their access
+   (*Editor* answers their sections, *Viewer* reads only, *Owner* can do everything) and tick the
+   role or roles they play on this property. Use **Edit** to change either later.
+3. Each person signs up or signs in with that email, and the workbook appears with the sections for
+   the role you assigned.
 4. Answers save a moment after typing. Different people can work on different sections at the same
    time. If two people edit the same section at once, the last save wins.
 5. When the workbook is complete, **Submit for review**. Answers and photo uploads lock until an
@@ -105,10 +106,18 @@ screens.
 
 ### What roles control
 
-Roles decide which sections a person **sees by default and can edit**. They are not a privacy
-boundary: every member of a workbook can read all of its sections (calculations such as $/SF need
-figures from other sections), and people choose their own role. Owners and administrators can edit
-every section and switch between *My sections* and *All sections*.
+Roles decide which sections a person **sees by default and can edit**.
+
+- **The role an owner assigns on a workbook wins.** People can't change it themselves, and it only
+  applies to that workbook.
+- **Without an assigned role**, the role the person picked at sign-up (changeable under
+  **Account**) is used. Assign roles to editors so this choice doesn't matter.
+- **Owners and administrators** can edit every section and switch between *My sections* and
+  *All sections*.
+- **Roles are not a privacy boundary.** Every member of a workbook can read all of its sections,
+  because calculations such as $/SF need figures from other sections.
+
+The database enforces which sections each person can save, not only the screens.
 
 ## Sections by role
 
@@ -167,9 +176,9 @@ disconnects any answers already saved under the old id.
 | Table | Contents |
 |---|---|
 | `questionnaires` | One row per property workbook, with its status |
-| `questionnaire_members` | Who has access to each workbook (by email) and as what |
+| `questionnaire_members` | Who has access to each workbook (by email), their access level and the roles assigned to them there |
 | `responses` | Answers, one row per workbook section, stored as JSON with who saved it and when |
-| `profiles` | Name, title, roles and administrator flag for each user |
+| `profiles` | Name, title, the roles each user picked for themselves, and administrator flag |
 | `section_roles` | Which roles answer which section |
 
 Photos are stored in the private `site-photos` storage bucket.
