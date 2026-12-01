@@ -1,126 +1,185 @@
-# NOI Optimization Workbook — website
+# NOI Optimization Workbook
 
-An online version of the *NOI Optimization Workbook* questionnaire. Site teams sign in, answer
-their sections, and everything saves automatically to Supabase. A running "NOI opportunity
-identified" total updates as the calculation tables are filled in.
+A web version of the *NOI Optimization Workbook* questionnaire. Property teams sign in, answer the
+sections for their role, and submit the workbook for review. Answers save automatically, and a
+running "NOI opportunity identified" total updates as the calculation tables are filled in.
 
-## What's in this folder
+It is a static site (HTML, CSS and JavaScript, no build step) backed by [Supabase](https://supabase.com)
+for sign-in, data and photo storage.
 
-| File | What it is |
+## Files
+
+| File | Purpose |
 |---|---|
-| `index.html` | The page. Open this to use the site. |
-| `config.js` | **The only file you need to edit** — your Supabase URL and key go here. |
-| `questionnaire.js` | Every question, table and calculation from the Word document. Edit this to change wording or add questions. |
-| `app.js`, `db.js`, `styles.css` | How the site works and looks. |
-| `supabase/schema.sql` | Creates the database tables, security rules and photo storage. Safe to run again after updates. |
+| `index.html` | The page shell |
+| `app.js` | Screens, navigation and autosave |
+| `db.js` | Supabase data access, plus a browser-only demo backend |
+| `questionnaire.js` | Every question, table, calculation and section-to-role mapping |
+| `styles.css` | Visual design. Colours and type are set as variables at the top. |
+| `config.js` | Supabase project URL and publishable key |
+| `supabase/schema.sql` | Tables, access rules, workbook locking and photo storage. Safe to re-run. |
+| `.vercelignore` | Keeps `README.md` and `supabase/` off the public website |
 
-## Try it first (no setup)
+## Deploying changes
 
-Leave `config.js` blank and the site runs in **demo mode** — data stays in your browser only.
-To open it, the files need to be served (double-clicking `index.html` won't load the scripts). Easiest ways:
+The repository is connected to Vercel. Every push to `main` deploys the site, usually within a minute:
 
-- **VS Code:** install the "Live Server" extension, right-click `index.html` → *Open with Live Server*.
-- **Python:** in this folder run `python -m http.server 8000`, then open http://localhost:8000
+```
+git add -A
+git commit -m "Describe the change"
+git push
+```
 
-## Go live with Supabase (about 10 minutes)
+To roll back, open the project in Vercel → **Deployments** and promote an earlier deployment.
 
-1. **Create a project** at https://supabase.com (free tier is fine).
-2. **Create the database:** in your project go to **SQL Editor → New query**, paste everything from
-   `supabase/schema.sql`, and click **Run**. It should finish with "Success".
-3. **Connect the site:** go to **Project Settings → API** (or **Connect**) and copy the
-   **Project URL** and the **anon / publishable key**. Paste them into `config.js`:
-   ```js
-   SUPABASE_URL: 'https://abcdefgh.supabase.co',
-   SUPABASE_ANON_KEY: 'eyJhbGciOi...',
-   ```
-   The anon key is meant to be public — the database security rules protect the data.
-   Never put the `service_role` / secret key in the website.
-4. **Put the site online.** Any static host works. Simplest: drag this whole folder onto
-   https://app.netlify.com/drop — you'll get a URL like `https://noi-workbook.netlify.app`.
-   (Vercel, Cloudflare Pages or GitHub Pages also work.)
-5. **Tell Supabase your site's address:** **Authentication → URL Configuration**
-   - *Site URL*: your site's URL (e.g. `https://noi-workbook.netlify.app`)
-   - *Redirect URLs*: add the same URL. Add `http://localhost:8000` too if you test locally.
-   This is what makes the "confirm your email" and "reset password" links work.
-6. **Keep email confirmation on** (Authentication → Sign In / Providers → Email → *Confirm email*).
-   Access is granted by email address, so people must prove they own the email they sign up with.
-7. **Make yourself admin:** sign up on the site, then run this in the SQL Editor with your email:
+**Database changes are separate.** Pushing does not change Supabase. After editing
+`supabase/schema.sql`, open Supabase → **SQL Editor**, paste the whole file and run it with the
+**postgres** role.
+
+## Running locally
+
+Serve the folder with any static server (opening `index.html` directly will not load the scripts):
+
+```
+python -m http.server 8000
+```
+
+Then open http://localhost:8000.
+
+> With the values in `config.js`, the local copy reads and writes the **live database**. To try
+> things safely, temporarily blank `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The site then runs in
+> **demo mode** and keeps data in your browser only. Don't commit the blanked file.
+
+## Setting up a new Supabase project
+
+1. Create a project at https://supabase.com.
+2. In **SQL Editor**, run all of `supabase/schema.sql`. It should finish with "Success".
+3. In **Project Settings → API**, copy the project URL and the **publishable** (anon) key into
+   `config.js`. The publishable key is designed to be public, because the database rules protect
+   the data. Never put a secret or `service_role` key in the site.
+4. In **Authentication → URL Configuration**, set the Site URL and Redirect URLs to the site's
+   address. Add `http://localhost:8000` for local testing. Confirmation and password reset links
+   depend on this.
+5. In **Authentication → Emails → SMTP Settings**, set up your own email provider (for example
+   Resend or SendGrid). Supabase's built-in sender only delivers to members of your Supabase
+   organization and is heavily rate limited, so other users won't receive reset emails without it.
+6. Sign up on the site, then make yourself an administrator in the SQL Editor:
    ```sql
-   update public.profiles set is_admin = true where email = 'you@company.com';
+   update public.profiles set is_admin = true where email = 'you@company.com' returning email, is_admin;
    ```
-   Admins can see, edit and review every workbook.
+   It should return exactly one row.
 
-> Supabase's built-in email sender is limited to a few emails per hour. Before inviting a whole
-> team, set up your own SMTP under **Authentication → Emails → SMTP Settings** (e.g. via Resend or SendGrid).
+### Email confirmation
 
-## How people use it
+Workbook access is granted by email address. With **Confirm email** turned on (Authentication →
+Sign In / Providers → Email), people must prove they own the address they sign up with.
 
-1. **Create a workbook** for a property (button on the home page). You become its *owner*.
-2. Open **Team & status** and **add the site team by email** — GM, PM, APM, operations,
-   accounting, sustainability, prop tech, lease admin.
-   - *Editor* — answers the sections for their role
-   - *Viewer* — read only
-   - *Owner* — can answer any section, add people, reopen and delete the workbook
-3. Each person **creates an account with that same email** and **picks their role** (they can pick
-   more than one). The workbook appears on their home page showing **only the sections for their role**.
-   Anyone who signed up without a role is asked for one the next time they sign in, and people can
-   change their role under *Account*.
-   - The database enforces this too: people can only save answers in their own role's sections.
-     They can still *read* other sections (calculations like $/SF need the GLA from the PM's section).
-   - Workbook **owners and admins** can switch between *My sections* and *All sections* and can edit any section.
-   - The **Team & status** page shows each person's role and flags sections that no one on the team covers yet.
-4. Answers **save automatically** a moment after typing. Each section is saved separately, so
-   different people can work on different sections at the same time. (If two people edit the
-   *same* section at once, the last save wins.)
-5. When done, anyone with edit access clicks **Submit for review** — answers lock. Admins can
-   **Mark as reviewed**; owners can **Reopen for editing**.
-6. **Download answers** as CSV (opens in Excel) or JSON from Team & status.
+If you turn it off, anyone can register an address that has been invited but not yet used. In that
+case, add people to a workbook only **after** they have created their account and you have
+confirmed it is them, and create your own account before running the admin step above.
 
-## Calculations built in
+## Using the workbook
+
+1. **Create a workbook** for a property. You become its owner.
+2. In **Team & status**, add the site team by email, each as an *Editor* (answers their sections)
+   or a *Viewer* (read only).
+3. Each person signs up with that email and picks their role or roles. The workbook then shows the
+   sections for their role. Roles can be changed later under **Account**.
+4. Answers save a moment after typing. Different people can work on different sections at the same
+   time. If two people edit the same section at once, the last save wins.
+5. When the workbook is complete, **Submit for review**. Answers and photo uploads lock until an
+   owner or administrator reopens it.
+6. Download answers at any time as CSV (opens in Excel) or JSON from **Team & status**.
+
+### Who can change status
+
+| Action | Who |
+|---|---|
+| Submit for review | Owners, editors and administrators, while in progress |
+| Mark as reviewed | Administrators, once submitted |
+| Reopen for editing | Owners and administrators |
+| Delete the workbook | Owners and administrators |
+
+These rules and the lock on submitted workbooks are enforced by the database, not only by the
+screens.
+
+### What roles control
+
+Roles decide which sections a person **sees by default and can edit**. They are not a privacy
+boundary: every member of a workbook can read all of its sections (calculations such as $/SF need
+figures from other sections), and people choose their own role. Owners and administrators can edit
+every section and switch between *My sections* and *All sections*.
+
+## Sections by role
+
+| Section | Answered by |
+|---|---|
+| How this works | Everyone |
+| Site team & asset information | GM, PM, APM |
+| Owner investment priorities | Account Lead / Director |
+| Leasing & market conditions | Account Lead / Director, Leasing |
+| Accounting | Accounting — Controller / Manager |
+| SWOT & technical priorities | GM, PM, APM, Operations — Technical |
+| Operating cost calibration & contracts | GM, PM, APM |
+| Insurance & property tax | GM, PM, APM |
+| Other revenue opportunities | GM, PM, APM |
+| Prioritization & NOI register | GM, PM |
+| Risk & capital projects | GM, PM, Operations — Technical, Operations — Security |
+| Data, KPIs & NOI management | GM, PM, APM |
+| Tenant engagement & building identity | GM, PM, APM |
+| PM submission summary | GM, PM |
+| Lease administration | Lease Administration |
+| Sustainability | Sustainability Lead |
+| Prop tech | Prop Tech Lead |
+| Appendix B — Calibration worksheets | GM, PM, APM, Operations — Technical, Operations — Security |
+| Appendix C — Other revenue calculations | GM, PM, APM |
+| PM team certification | Everyone |
+
+To change who answers a section, edit its `roles: [...]` list in `questionnaire.js` **and** the
+matching rows in the `section_roles` insert in `supabase/schema.sql`, then push and re-run the
+schema.
+
+## Calculations
 
 - $/SF figures use the GLA entered in *Site team & asset information*.
 - Benchmark average, over/under benchmark, payback periods and table totals.
-- Prioritization matrix: score /20 and the weighted score
-  (40% NOI impact, 20% ease, 15% risk, 15% tenant value, 10% strategic → /100) with P1–P4 bands.
-- Appendix C: C = A − B, E = C − D, G = E ÷ SF and payback for each revenue opportunity.
+- Prioritization matrix: score out of 20 and a weighted score (40% NOI impact, 20% ease, 15% risk,
+  15% tenant value, 10% strategic, out of 100) with P1–P4 bands.
+- Appendix C: C = A − B, E = C − D, G = E ÷ SF, and payback for each revenue opportunity.
 - Energy: potential NOI = current cost × achievable reduction %.
-- The NOI register shows calculated values from the other tables as grey hints to confirm.
+- The NOI register shows calculated values from other tables as grey hints to confirm.
 - The PM submission summary totals the register and the matrix investments.
-
-## Where the data lives (Supabase tables)
-
-- `questionnaires` — one row per property workbook
-- `questionnaire_members` — who has access (by email) and their role
-- `responses` — the answers, one row per workbook section (JSON in the `data` column),
-  with who saved it and when
-- `profiles` — name, title and admin flag for each user
-- Storage bucket `site-photos` — uploaded site and lobby photos (private)
-
-## Which role answers which section
-
-| Role | Sections |
-|---|---|
-| Account Lead / Director | Owner investment priorities, Leasing & market conditions |
-| Leasing | Leasing & market conditions |
-| Accounting — Controller / Manager | Accounting |
-| GM, PM, APM | Site team & asset info, SWOT & technical, Operating costs & contracts, Insurance & property tax, Other revenue, Data & KPIs, Tenant engagement, Appendix B & C |
-| GM, PM only | Prioritization & NOI register, PM submission summary |
-| Operations — Technical | SWOT & technical priorities, Risk & capital projects, Appendix B |
-| Operations — Security | Risk & capital projects, Appendix B |
-| Lease Administration | Lease administration |
-| Sustainability Lead | Sustainability |
-| Prop Tech Lead | Prop tech |
-| Everyone | How this works, PM team certification |
-
-To change this, edit the `roles: [...]` list on a section in `questionnaire.js` **and** the matching
-rows in the `section_roles` insert in `supabase/schema.sql`, then re-run the schema.
 
 ## Editing the questions
 
-All questions live in `questionnaire.js`. Each section is a block like:
+All questions live in `questionnaire.js`. Each field looks like:
+
 ```js
 { id: 'market', type: 'textarea', label: 'What are current conditions in the market for this site?' },
 ```
+
 Field types: `text`, `textarea`, `number`, `currency`, `percent`, `date`, `select`, `radio`,
-`yesno`, `checks`, `slider`, `rank`, `photos`, `table`. Changing a label is safe. Changing an
-`id` disconnects any answers already saved under the old id.
+`yesno`, `checks`, `slider`, `rank`, `photos`, `table`. Changing a label is safe. Changing an `id`
+disconnects any answers already saved under the old id.
+
+## Data
+
+| Table | Contents |
+|---|---|
+| `questionnaires` | One row per property workbook, with its status |
+| `questionnaire_members` | Who has access to each workbook (by email) and as what |
+| `responses` | Answers, one row per workbook section, stored as JSON with who saved it and when |
+| `profiles` | Name, title, roles and administrator flag for each user |
+| `section_roles` | Which roles answer which section |
+
+Photos are stored in the private `site-photos` storage bucket.
+
+If you add a table, grant signed-in users access to it in `schema.sql` alongside the existing
+`grant` lines, and give it row level security policies. New Supabase projects don't grant this
+automatically.
+
+## Known limits
+
+- Unsaved edits live only in the open browser tab. The browser warns before closing a tab with
+  edits still saving.
+- There is no edit history: the latest save of a section replaces the previous one.
