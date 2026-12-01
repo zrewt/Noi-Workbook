@@ -134,16 +134,17 @@ async function render() {
 function authShell(inner) {
   app.innerHTML = `
   <div class="auth">
-    <aside class="auth-art" aria-hidden="true">
+    <aside class="auth-art">
       <div class="brand"><span class="mark"></span>${esc(APP_NAME)}</div>
-      <div class="tape">
-        <div class="tape-row"><span>Operating expense calibration</span><b>$48,200</b></div>
-        <div class="tape-row"><span>Property tax</span><b>$31,500</b></div>
-        <div class="tape-row"><span>Other revenue</span><b>$22,750</b></div>
-        <div class="tape-row"><span>Energy savings</span><b>$96,000</b></div>
-        <div class="tape-total"><span>Identified NOI opportunity</span><b>$198,450</b></div>
+      <div class="auth-pitch">
+        <h2>Find, quantify and prioritize NOI opportunities across your properties.</h2>
+        <ul class="auth-points">
+          <li>Each role answers only the sections it is responsible for</li>
+          <li>Savings and revenue opportunities are calculated as you enter figures</li>
+          <li>Submit the completed workbook for review and sign-off</li>
+        </ul>
       </div>
-      <p class="auth-quote">Each of us takes a slice of the work — combined, it makes a bigger pie.</p>
+      <p class="auth-foot">For use by property teams. Answers save automatically.</p>
     </aside>
     <main class="auth-main">${DEMO ? '<div class="demo-flag">Demo mode — add your Supabase keys in config.js to go live. Data stays in this browser.</div>' : ''}${inner}</main>
   </div>`;
@@ -296,8 +297,8 @@ async function renderDashboard() {
   let list = [];
   try { list = await api.listQuestionnaires(); } catch (e) { $('.dash').innerHTML = `<div class="empty"><h2>Couldn't load workbooks</h2><p>${esc(errMsg(e))}</p><p class="muted">If you just set up Supabase, check that <code>supabase/schema.sql</code> ran without errors.</p></div>`; return; }
 
-  const first = (profile.full_name || '').split(' ')[0];
   const portfolio = list.reduce((a, q) => a + ledger(q.responses).reduce((x, l) => x + (l.value || 0), 0), 0);
+  const count = (s) => list.filter((q) => q.status === s).length;
   const cards = list.map((q) => {
     const total = ledger(q.responses).reduce((a, l) => a + (l.value || 0), 0);
     const mine = SECTIONS.filter((s) => sectionForRoles(s, myRoles()) && !s.noProgress);
@@ -308,7 +309,7 @@ async function renderDashboard() {
       <div class="wb-top"><span class="pill ${q.status}">${STATUS[q.status]}</span><span class="muted small">Updated ${timeAgo(q.updated_at)}</span></div>
       <h3>${esc(q.property_name)}</h3>
       <p class="muted">${esc(q.property_address || '')}</p>
-      <div class="wb-figure"><b>${total ? fmt.currency(total) : '—'}</b><span>NOI opportunity identified</span></div>
+      <div class="wb-figure"><b class="${total ? '' : 'zero'}">${fmt.currency(total || 0)}</b><span>NOI opportunity identified</span></div>
       <div class="bar" role="progressbar" aria-valuenow="${Math.round(p * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.round(p * 100)}%"></i></div>
       <div class="wb-foot"><span>${Math.round(p * 100)}% ${myRoles().length ? 'of your sections' : 'answered'}</span><span>${q.members.length} ${q.members.length === 1 ? 'person' : 'people'}${me ? ' · ' + me.role : ''}</span></div>
     </a>`;
@@ -316,14 +317,18 @@ async function renderDashboard() {
 
   $('.dash').innerHTML = `
     <div class="dash-head">
-      <div><h1>${first ? 'Hi ' + esc(first) : 'Your workbooks'}</h1>
-      <p class="lede">${list.length ? 'Pick up where your team left off. Answers save automatically.' : "You don't have access to any property workbooks yet."}</p></div>
-      <div class="dash-actions">
-        ${list.length ? `<div class="dash-stat"><b>${fmt.currency(portfolio)}</b><span>identified across ${list.length} ${list.length === 1 ? 'property' : 'properties'}</span></div>` : ''}
-        <button class="btn primary" id="new">New property workbook</button>
-      </div>
+      <div><h1>Property workbooks</h1>
+      <p class="lede">${list.length ? 'Track each property from first answers through review and sign-off.' : "You don't have access to any property workbooks yet."}</p></div>
+      <button class="btn primary" id="new">New property workbook</button>
     </div>
-    ${list.length ? `<div class="wb-grid">${cards}</div>` : `<div class="empty"><h2>No workbooks yet</h2><p>Start one for your property, or ask your account lead to add your email (<b>${esc(profile.email)}</b>) to an existing workbook.</p></div>`}`;
+    ${list.length ? `<div class="kpis">
+      <div class="kpi lead"><span>NOI opportunity identified</span><b>${fmt.currency(portfolio)}</b></div>
+      <div class="kpi"><span>In progress</span><b>${count('in_progress')}</b></div>
+      <div class="kpi"><span>Awaiting review</span><b>${count('submitted')}</b></div>
+      <div class="kpi"><span>Reviewed</span><b>${count('reviewed')}</b></div>
+    </div>
+    <h2 class="section-label">${list.length} ${list.length === 1 ? 'property' : 'properties'}</h2>
+    <div class="wb-grid">${cards}</div>` : `<div class="empty"><h2>No workbooks yet</h2><p>Start one for your property, or ask your account lead to add your email (<b>${esc(profile.email)}</b>) to an existing workbook.</p></div>`}`;
   $('#new').onclick = newWorkbookDialog;
 }
 
