@@ -39,7 +39,7 @@ async function supabaseBackend() {
       const ids = qs.map((q) => q.id);
       const [resp, members] = await Promise.all([
         sb.from('responses').select('questionnaire_id, section_key, data').in('questionnaire_id', ids).then(unwrap),
-        sb.from('questionnaire_members').select('questionnaire_id, email, role').in('questionnaire_id', ids).then(unwrap),
+        sb.from('questionnaire_members').select('questionnaire_id, email, role, job_roles').in('questionnaire_id', ids).then(unwrap),
       ]);
       return qs.map((q) => ({
         ...q,
@@ -64,7 +64,7 @@ async function supabaseBackend() {
     },
     async listMembers(id) { return unwrap(await sb.from('questionnaire_members').select('*').eq('questionnaire_id', id).order('created_at')); },
     async teamProfiles(id) { return unwrap(await sb.rpc('team_profiles', { q: id })); },
-    async addMember(id, email, role) { return unwrap(await sb.from('questionnaire_members').upsert({ questionnaire_id: id, email: email.toLowerCase().trim(), role })); },
+    async addMember(id, email, role, job_roles) { return unwrap(await sb.from('questionnaire_members').upsert({ questionnaire_id: id, email: email.toLowerCase().trim(), role, ...(job_roles ? { job_roles } : {}) })); },
     async removeMember(id, email) { return unwrap(await sb.from('questionnaire_members').delete().eq('questionnaire_id', id).eq('email', email)); },
     async uploadPhoto(id, file) {
       const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -148,13 +148,14 @@ function demoBackend() {
     async teamProfiles(id) {
       return db.members.filter((m) => m.questionnaire_id === id).map((m) => {
         const u = db.users[m.email];
-        return { email: m.email, full_name: u ? u.full_name : null, title: u ? u.title : null, job_roles: u ? (u.job_roles || []) : [], signed_up: !!u };
+        const own = u ? (u.job_roles || []) : [];
+        return { email: m.email, full_name: u ? u.full_name : null, title: u ? u.title : null, job_roles: (m.job_roles || []).length ? m.job_roles : own, signed_up: !!u };
       });
     },
-    async addMember(id, email, role) {
+    async addMember(id, email, role, job_roles) {
       email = email.toLowerCase().trim();
       const ex = db.members.find((m) => m.questionnaire_id === id && m.email === email);
-      if (ex) ex.role = role; else db.members.push({ questionnaire_id: id, email, role, created_at: now() });
+      if (ex) { ex.role = role; if (job_roles) ex.job_roles = job_roles; } else db.members.push({ questionnaire_id: id, email, role, job_roles: job_roles || [], created_at: now() });
       persist();
     },
     async removeMember(id, email) { db.members = db.members.filter((m) => !(m.questionnaire_id === id && m.email === email)); persist(); },

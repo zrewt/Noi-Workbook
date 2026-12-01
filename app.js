@@ -59,7 +59,15 @@ const isOwner = () => state.role === 'owner' || (profile && profile.is_admin);
 const locked = () => !canEdit() || (state.q && state.q.status !== 'in_progress');
 
 // ----- roles: each person sees the sections for their role(s)
-const myRoles = () => (profile && Array.isArray(profile.job_roles) ? profile.job_roles : []);
+const profileRoles = () => (profile && Array.isArray(profile.job_roles) ? profile.job_roles : []);
+// The roles someone plays on a workbook: assigned there by an owner, or else their own choice.
+function rolesIn(members) {
+  const me = (members || []).find((m) => m.email === (session?.user.email || '').toLowerCase());
+  return me && (me.job_roles || []).length ? me.job_roles : profileRoles();
+}
+const myRoles = () => rolesIn(state.members);
+const assignedHere = () => ((state.members || []).find((m) => m.email === (session?.user.email || '').toLowerCase())?.job_roles || []).length > 0;
+const ACCESS = { owner: 'Owner', editor: 'Editor', viewer: 'Viewer' };
 const showAllKey = () => 'noi-show-all-' + (session ? session.user.id : '');
 const getShowAll = () => { try { return localStorage.getItem(showAllKey()) === '1'; } catch { return false; } };
 const setShowAll = (v) => { try { localStorage.setItem(showAllKey(), v ? '1' : '0'); } catch { /* ignore */ } };
@@ -73,7 +81,7 @@ const canEditSection = (s) => isOwner() || (canEdit() && sectionForRoles(s, myRo
 const roleLabels = (roles) => (roles || []).map((r) => ROLE_LABEL[r] || r).join(', ');
 
 function rolePicker(selected = [], name = 'job_roles') {
-  return `<div class="role-grid" role="group" aria-label="Your role">${ROLES.map((r) => `
+  return `<div class="role-grid" role="group" aria-label="Roles">${ROLES.map((r) => `
     <label class="role-opt"><input type="checkbox" name="${name}" value="${r.key}" ${selected.includes(r.key) ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>`;
 }
 const pickedRoles = (form, name = 'job_roles') => $$(`input[name="${name}"]:checked`, form).map((x) => x.value);
@@ -122,7 +130,7 @@ async function render() {
   }
   if (!session) return go('#/login');
   if (!profile) profile = (await api.profile(session.user.id)) || { email: session.user.email, full_name: '', is_admin: false, job_roles: [] };
-  if (parts[0] === 'welcome' || (!myRoles().length && !profile.is_admin && !profile.skipRoles)) return renderWelcome();
+  if (parts[0] === 'welcome' || (!profileRoles().length && !profile.is_admin && !profile.skipRoles)) return renderWelcome();
 
   await flushAll();
   if (parts[0] === 'q' && parts[1]) return renderWorkbook(parts[1], parts[2]);
@@ -261,7 +269,7 @@ function renderWelcome() {
     <p class="lede">What's your role on the site team? The workbook will show you the questions you're responsible for.</p>
     <form id="wf" class="card-form">
       ${profile.full_name ? '' : '<label class="fl">Full name<input name="full_name" autocomplete="name" required></label>'}
-      <fieldset class="fl roles-fs"><legend>Your role</legend><small>Pick more than one if you cover several areas.</small>${rolePicker(myRoles())}</fieldset>
+      <fieldset class="fl roles-fs"><legend>Your role</legend><small>Pick more than one if you cover several areas.</small>${rolePicker(profileRoles())}</fieldset>
       <div class="err" id="err" role="alert"></div>
       <div class="row-btns end">
         ${profile.is_admin ? '<button type="button" class="btn ghost" id="skip">Skip — show me everything</button>' : ''}
@@ -301,8 +309,9 @@ async function renderDashboard() {
   const count = (s) => list.filter((q) => q.status === s).length;
   const cards = list.map((q) => {
     const total = ledger(q.responses).reduce((a, l) => a + (l.value || 0), 0);
-    const mine = SECTIONS.filter((s) => sectionForRoles(s, myRoles()) && !s.noProgress);
-    const p = myRoles().length ? avgProgress(mine, q.responses) : overallProgress(q.responses);
+    const roles = rolesIn(q.members);
+    const mine = SECTIONS.filter((s) => sectionForRoles(s, roles) && !s.noProgress);
+    const p = roles.length ? avgProgress(mine, q.responses) : overallProgress(q.responses);
     const me = q.members.find((m) => m.email === (profile.email || '').toLowerCase());
     return `
     <a class="wb-card" href="#/q/${q.id}">
@@ -311,7 +320,7 @@ async function renderDashboard() {
       <p class="muted">${esc(q.property_address || '')}</p>
       <div class="wb-figure"><b class="${total ? '' : 'zero'}">${fmt.currency(total || 0)}</b><span>NOI opportunity identified</span></div>
       <div class="bar" role="progressbar" aria-valuenow="${Math.round(p * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.round(p * 100)}%"></i></div>
-      <div class="wb-foot"><span>${Math.round(p * 100)}% ${myRoles().length ? 'of your sections' : 'answered'}</span><span>${q.members.length} ${q.members.length === 1 ? 'person' : 'people'}${me ? ' · ' + me.role : ''}</span></div>
+      <div class="wb-foot"><span>${Math.round(p * 100)}% ${roles.length ? 'of your sections' : 'answered'}</span><span>${q.members.length} ${q.members.length === 1 ? 'person' : 'people'}${me ? ' · ' + me.role : ''}</span></div>
     </a>`;
   }).join('');
 
@@ -373,7 +382,7 @@ function renderAccount() {
       <label class="fl">Full name<input name="full_name" value="${esc(profile.full_name || '')}"></label>
       <label class="fl">Title / role<input name="title" value="${esc(profile.title || '')}"></label>
       <label class="fl">Email<input value="${esc(profile.email || session.user.email)}" disabled></label>
-      <fieldset class="fl roles-fs"><legend>Your role</legend><small>Controls which questionnaire sections you see and can answer.</small>${rolePicker(myRoles())}</fieldset>
+      <fieldset class="fl roles-fs"><legend>Your role</legend><small>Used on any workbook where the owner hasn't assigned you a role.</small>${rolePicker(profileRoles())}</fieldset>
       <button class="btn primary" type="submit">Save profile</button>
     </form>
     <form id="pw" class="card-form">
@@ -502,7 +511,7 @@ function renderSection(section) {
   const ro = locked() || roleRO;
   const main = $('#main');
   const banner = !canEdit() ? '<div class="banner">You have view-only access to this workbook.</div>'
-    : roleRO ? `<div class="banner">This section is answered by <b>${esc(section.owner)}</b>. You can read it, but only they (or the workbook owner) can change it. <a href="#/account">Change your role</a></div>`
+    : roleRO ? `<div class="banner">This section is answered by <b>${esc(section.owner)}</b>. You can read it, but only they (or the workbook owner) can change it. ${assignedHere() ? 'Ask the workbook owner if your role here should change.' : '<a href="#/account">Change your role</a>'}</div>`
     : state.q.status !== 'in_progress' ? `<div class="banner">This workbook was ${STATUS[state.q.status].toLowerCase()}, so answers are locked. ${isOwner() ? `<a href="#/q/${state.q.id}/team">Reopen it</a> to make changes.` : 'Ask the owner to reopen it to make changes.'}</div>` : '';
 
   main.innerHTML = `
@@ -923,6 +932,32 @@ async function flushAll() {
   await Promise.all([...unsaved.values()].map(save));
 }
 
+// Add someone to a workbook, or change their access and role. Owners only.
+function memberDialog(qid, m) {
+  const access = m ? m.role : 'editor';
+  dialog(`
+    <h2>${m ? 'Edit access' : 'Add a person'}</h2>
+    ${m ? `<p class="muted">${esc(m.email)}</p>` : '<label class="fl">Work email<input name="email" type="email" autocomplete="off" placeholder="name@company.com" required></label>'}
+    <label class="fl">Access<select name="access">
+      <option value="editor" ${access === 'editor' ? 'selected' : ''}>Editor — answers the sections for their role</option>
+      <option value="viewer" ${access === 'viewer' ? 'selected' : ''}>Viewer — read only</option>
+      <option value="owner" ${access === 'owner' ? 'selected' : ''}>Owner — every section, manages people</option>
+    </select></label>
+    <fieldset class="fl roles-fs"><legend>Role on this property</legend><small>Decides which sections they answer. Choose more than one if they cover several areas.</small>${rolePicker(m ? m.job_roles || [] : [], 'assign')}</fieldset>
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-cancel>Cancel</button><button class="btn primary" type="submit">${m ? 'Save' : 'Add person'}</button></div>`,
+  async (v, d) => {
+    const email = m ? m.email : (v.email || '').trim().toLowerCase();
+    const roles = pickedRoles($('form', d), 'assign');
+    if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Enter a valid email address.');
+    if (!m && state.members.some((x) => x.email === email)) throw new Error(`${email} already has access. Use Edit to change their role.`);
+    if (v.access === 'editor' && !roles.length) throw new Error('Choose at least one role so they know which sections to answer.');
+    if (m && m.role === 'owner' && v.access !== 'owner' && state.members.filter((x) => x.role === 'owner').length === 1) throw new Error('Make someone else an owner first. A workbook needs at least one.');
+    await api.addMember(qid, email, v.access, roles);
+    toast(m ? 'Access updated' : 'Added ' + email);
+    if (showing(qid, 'team')) renderWorkbook(qid, 'team'); // refreshes the sidebar too, in case you changed your own role
+  });
+}
+
 // -------------------------------------------------------------- team view
 async function renderTeam() {
   state.section = 'team'; state.calcs = [];
@@ -957,25 +992,26 @@ async function renderTeam() {
         <button class="btn ghost" id="exportCsv">Download answers (CSV)</button>
         <button class="btn ghost" id="exportJson">Download answers (JSON)</button>
       </div>
-      <table class="tbl progress-tbl"><thead><tr><th>Section</th><th>Answered by</th><th>Who on this team</th><th class="numc">Progress</th><th>Last saved</th></tr></thead><tbody>
+      <div class="tbl-scroll"><table class="tbl progress-tbl"><thead><tr><th>Section</th><th>Answered by</th><th>Who on this team</th><th class="numc">Progress</th><th>Last saved</th></tr></thead><tbody>
       ${progress.map(({ s, p, r }) => { const c = s.owner === 'Everyone' ? null : coverers(s); return `<tr><th class="rowh"><a href="#/q/${state.q.id}/${s.key}">${esc(s.title)}</a></th><td class="small">${esc(s.owner)}</td>
         <td class="small">${c === null ? '<span class="muted">Everyone</span>' : c.length ? c.map(personName).join(', ') : '<span class="gap">No one yet</span>'}</td><td class="numc"><span class="bar small"><i style="width:${Math.round(p * 100)}%"></i></span> ${Math.round(p * 100)}%</td><td class="muted small">${r && r.updated_at ? timeAgo(r.updated_at) + (r.updated_by_email ? ' · ' + esc(r.updated_by_email) : '') : '—'}</td></tr>`; }).join('')}
-      </tbody></table>
+      </tbody></table></div>
     </section>
 
     <section class="panel">
-      <h2>People with access</h2>
-      <p class="muted">Add the site team by email. They'll see this workbook as soon as they sign in with that email (or create an account with it), and they'll only see the sections for the role they choose.</p>
-      <ul class="members">${state.members.map((m) => `
-        <li><span class="avatar sm">${esc(m.email[0].toUpperCase())}</span><span class="m-email"><span class="m-name">${byEmail[m.email] && byEmail[m.email].full_name ? esc(byEmail[m.email].full_name) + ' · ' : ''}${esc(m.email)}</span>
-          <span class="m-roles">${!byEmail[m.email] || !byEmail[m.email].signed_up ? 'Hasn\'t signed up yet' : (byEmail[m.email].job_roles || []).length ? esc(roleLabels(byEmail[m.email].job_roles)) : 'No role chosen yet'}</span></span>
-        ${owner ? `<select data-role="${esc(m.email)}" aria-label="Role for ${esc(m.email)}">${['owner', 'editor', 'viewer'].map((r) => `<option ${m.role === r ? 'selected' : ''} value="${r}">${r[0].toUpperCase() + r.slice(1)}</option>`).join('')}</select>
-        <button class="icon" data-remove="${esc(m.email)}" aria-label="Remove ${esc(m.email)}">×</button>` : `<span class="pill">${esc(m.role)}</span>`}</li>`).join('')}</ul>
-      ${owner ? `<form id="addMember" class="add-member">
-        <input name="email" type="email" placeholder="name@company.com" aria-label="Email to add" required>
-        <select name="role" aria-label="Role"><option value="editor">Editor — answers their role's sections</option><option value="viewer">Viewer — read only</option><option value="owner">Owner — all sections + manage team</option></select>
-        <button class="btn primary" type="submit">Add person</button></form>` : ''}
-      <p class="muted small">Editors answer the sections for their role. Owners can answer any section, add people, reopen and delete the workbook.</p>
+      <div class="panel-head"><div><h2>People with access</h2>
+        <p class="muted">Add the property team by email and choose the role each person plays. They see the workbook when they sign in with that email.</p></div>
+        ${owner ? '<button class="btn primary" id="addPerson">Add person</button>' : ''}</div>
+      <ul class="members">${state.members.map((m) => {
+        const p = byEmail[m.email] || {};
+        const assigned = (m.job_roles || []).length;
+        const roles = assigned ? roleLabels(m.job_roles) : (p.job_roles || []).length ? roleLabels(p.job_roles) + ' (their own choice)' : 'No role assigned';
+        return `<li><span class="avatar sm">${esc(m.email[0].toUpperCase())}</span><span class="m-email"><span class="m-name">${p.full_name ? esc(p.full_name) + ' · ' : ''}${esc(m.email)}</span>
+          <span class="m-roles">${esc(roles)}${p.signed_up ? '' : ' · hasn\'t signed up yet'}</span></span>
+        <span class="m-actions"><span class="pill">${ACCESS[m.role] || esc(m.role)}</span>
+        ${owner ? `<button class="btn small" data-edit="${esc(m.email)}">Edit</button><button class="icon" data-remove="${esc(m.email)}" aria-label="Remove ${esc(m.email)}">×</button>` : ''}</span></li>`;
+      }).join('')}</ul>
+      <p class="muted small">Editors answer the sections for their role. Viewers can read everything. Owners can answer any section, manage people, reopen and delete the workbook.</p>
     </section>
 
     <section class="panel">
@@ -1007,19 +1043,14 @@ async function renderTeam() {
       if (status === 'in_progress') flushAll(); // send what the lock was holding back
     } catch (e) { toast(errMsg(e), 'bad'); }
   }; });
-  $$('[data-role]').forEach((s) => { s.onchange = async () => { try { await api.addMember(state.q.id, s.dataset.role, s.value); toast('Role updated'); } catch (e) { toast(errMsg(e), 'bad'); } }; });
+  $('#addPerson')?.addEventListener('click', () => memberDialog(qid, null));
+  $$('[data-edit]').forEach((b) => { b.onclick = () => memberDialog(qid, state.members.find((m) => m.email === b.dataset.edit)); });
   $$('[data-remove]').forEach((b) => { b.onclick = async () => {
     const email = b.dataset.remove;
     if (state.members.filter((m) => m.role === 'owner').length === 1 && state.members.find((m) => m.email === email)?.role === 'owner') return toast('Add another owner before removing the last one.', 'bad');
     if (!confirm(`Remove ${email} from this workbook?`)) return;
     try { await api.removeMember(state.q.id, email); toast('Removed ' + email); if (showing(qid, 'team')) renderTeam(); } catch (e) { toast(errMsg(e), 'bad'); }
   }; });
-  const add = $('#addMember');
-  if (add) add.onsubmit = async (e) => {
-    e.preventDefault(); const v = Object.fromEntries(new FormData(add));
-    if (!/^\S+@\S+\.\S+$/.test(v.email)) return toast('Enter a valid email address.', 'bad');
-    try { await api.addMember(state.q.id, v.email, v.role); toast('Added ' + v.email.toLowerCase()); if (showing(qid, 'team')) renderTeam(); } catch (ex) { toast(errMsg(ex), 'bad'); }
-  };
   $('#propForm').onsubmit = async (e) => {
     e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
     if (!v.property_name.trim()) return toast('Enter a property name.', 'bad');

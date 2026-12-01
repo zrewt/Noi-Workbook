@@ -76,6 +76,10 @@ create table if not exists public.responses (
   primary key (questionnaire_id, section_key)
 );
 
+-- The roles a person plays on this workbook, set by an owner. Empty means "use the
+-- roles they chose on their profile".
+alter table public.questionnaire_members add column if not exists job_roles text[] not null default '{}';
+
 create index if not exists questionnaire_members_email_idx on public.questionnaire_members (email);
 
 -- ---------------------------------------------------------------------
@@ -221,21 +225,31 @@ insert into public.section_roles (section_key, role) values
   ('appendix_c', 'pm'),
   ('appendix_c', 'apm');
 
+-- Roles the signed-in user plays on a workbook: assigned by an owner, or else their own choice.
+create or replace function public.my_roles(q uuid)
+returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(
+    (select nullif(m.job_roles, '{}') from public.questionnaire_members m
+      where m.questionnaire_id = q and m.email = lower(auth.jwt() ->> 'email')),
+    (select p.job_roles from public.profiles p where p.id = auth.uid()),
+    '{}')
+$$;
+
 create or replace function public.can_edit_section(q uuid, s text)
 returns boolean language sql stable security definer set search_path = public as $$
   select public.is_owner(q)
       or (public.can_edit(q) and (
             not exists (select 1 from public.section_roles where section_key = s)
             or exists (select 1 from public.section_roles sr
-                       join public.profiles p on p.id = auth.uid()
-                       where sr.section_key = s and sr.role = any (p.job_roles))))
+                       where sr.section_key = s and sr.role = any (public.my_roles(q)))))
 $$;
 
 -- Names and roles of the people on a workbook (for the Team page).
+-- job_roles is what they play here: assigned by an owner, or else their own choice.
 create or replace function public.team_profiles(q uuid)
 returns table (email text, full_name text, title text, job_roles text[], signed_up boolean)
 language sql stable security definer set search_path = public as $$
-  select m.email, p.full_name, p.title, coalesce(p.job_roles, '{}'), p.id is not null
+  select m.email, p.full_name, p.title, coalesce(nullif(m.job_roles, '{}'), p.job_roles, '{}'), p.id is not null
   from public.questionnaire_members m
   left join public.profiles p on p.email = m.email
   where m.questionnaire_id = q and public.can_view(q)
